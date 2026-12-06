@@ -150,6 +150,7 @@ libwidgets_a_SOURCES = \
 	settings_magicvoice.c \
 	settings_magicdeskplus.c \
 	settings_megabyter.c \
+	settings_kff2.c \
 	settings_megacart.c \
 	settings_midi.c \
 	settings_misc.c \
@@ -328,6 +329,7 @@ EXTRA_DIST = \
 	settings_magicvoice.h \
 	settings_magicdeskplus.h \
 	settings_megabyter.h \
+	settings_kff2.h \
 	settings_megacart.h \
 	settings_midi.h \
 	settings_misc.h \

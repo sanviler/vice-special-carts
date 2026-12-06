@@ -154,6 +154,12 @@ libc64cart_a_SOURCES = \
 	maxbasic.h \
 	megabyter.c \
 	megabyter.h \
+	kff2.c \
+	kff2.h \
+	kff2fw/kff2fw.c \
+	kff2fw/kff2fw.h \
+	kff2fw/kff2fw_os.c \
+	kff2fw/kff2fw_os.h \
 	mikroass.c \
 	mikroass.h \
 	mmcreplay.c \
@@ -250,3 +256,41 @@ libc64commoncart_a_SOURCES = \
 	sfx_soundexpander.h \
 	sfx_soundsampler.c \
 	sfx_soundsampler.h
+
+# Kung Fu Flash 2: firmware sources and host glue are #included by kff2fw.c
+EXTRA_DIST = \
+	kff2fw/firmware/LICENSE.KFF2 \
+	kff2fw/firmware/cartridges/cartridge.h \
+	kff2fw/firmware/commands.c \
+	kff2fw/firmware/commands.h \
+	kff2fw/firmware/common.h \
+	kff2fw/firmware/d64.c \
+	kff2fw/firmware/d64.h \
+	kff2fw/firmware/disk_drive.c \
+	kff2fw/firmware/disk_drive.h \
+	kff2fw/firmware/file_types.c \
+	kff2fw/firmware/file_types.h \
+	kff2fw/firmware/filesystem.c \
+	kff2fw/firmware/fs_drive.c \
+	kff2fw/firmware/loader.c \
+	kff2fw/firmware/memory.c \
+	kff2fw/firmware/memory.h \
+	kff2fw/firmware/menu.c \
+	kff2fw/firmware/menu.h \
+	kff2fw/firmware/menu_d64.c \
+	kff2fw/firmware/menu_d64.h \
+	kff2fw/firmware/menu_options.c \
+	kff2fw/firmware/menu_options.h \
+	kff2fw/firmware/menu_sd.c \
+	kff2fw/firmware/menu_sd.h \
+	kff2fw/firmware/menu_settings.c \
+	kff2fw/firmware/menu_t64.c \
+	kff2fw/firmware/menu_t64.h \
+	kff2fw/firmware/print.c \
+	kff2fw/firmware/print.h \
+	kff2fw/firmware/t64.c \
+	kff2fw/firmware/t64.h \
+	kff2fw/host/cartridge_host.c \
+	kff2fw/host/ff_host.c \
+	kff2fw/host/ff_host.h \
+	kff2fw/host/hal_host.c

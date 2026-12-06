@@ -110,6 +110,7 @@
 #include "magicvoice.h"
 #include "maxbasic.h"
 #include "megabyter.h"
+#include "kff2.h"
 #include "mikroass.h"
 #include "mmc64.h"
 #include "mmcreplay.h"
@@ -299,6 +300,7 @@ static cartridge_info_t cartlist[] = {
     { CARTRIDGE_NAME_MAGIC_VOICE,         CARTRIDGE_MAGIC_VOICE,         CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_MAX_BASIC,           CARTRIDGE_MAX_BASIC,           CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_MEGABYTER,           CARTRIDGE_MEGABYTER,           CARTRIDGE_GROUP_GAME },
+    { CARTRIDGE_NAME_KFF2,                CARTRIDGE_KFF2,                CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_MIKRO_ASSEMBLER,     CARTRIDGE_MIKRO_ASSEMBLER,     CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_MMC64,               CARTRIDGE_MMC64,               CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_MMC_REPLAY,          CARTRIDGE_MMC_REPLAY,          CARTRIDGE_GROUP_FREEZER },
@@ -959,6 +961,9 @@ static int crt_attach(const char *filename, uint8_t *rawcart)
             case CARTRIDGE_MEGABYTER:
                 rc = megabyter_crt_attach(fd, rawcart, filename);
                 break;
+            case CARTRIDGE_KFF2:
+                rc = kff2_crt_attach(fd, rawcart, filename);
+                break;
             case CARTRIDGE_MIKRO_ASSEMBLER:
                 rc = mikroass_crt_attach(fd, rawcart);
                 break;
@@ -1421,7 +1426,14 @@ static void cart_freeze_alarm_triggered(CLOCK offset, void *data)
 */
 void cartridge_trigger_freeze(void)
 {
-    int delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());
+    int delay;
+
+    /* Kung Fu Flash 2 "menu button": back to the KFF2 menu */
+    if (kff2_menu_button()) {
+        return;
+    }
+
+    delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());
 
     cart_freeze_alarm_time = maincpu_clk + delay;
     alarm_set(cartridge_freeze_alarm, cart_freeze_alarm_time);

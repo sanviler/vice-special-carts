@@ -289,7 +289,8 @@ void cartridge_sound_chip_init(void);
 #define CARTRIDGE_MAGIC_DESK_16        85 /* magicdesk16.c */
 #define CARTRIDGE_MEGABYTER            86 /* megabyter.c */
 #define CARTRIDGE_MAGIC_DESK_PLUS      87 /* magicdeskplus.c */
-#define CARTRIDGE_LAST                 87 /* cartconv: last cartridge in list */
+#define CARTRIDGE_KFF2                 88 /* kff2.c (Kung Fu Flash 2, provisional ID) */
+#define CARTRIDGE_LAST                 88 /* cartconv: last cartridge in list */
 
 /* list of canonical names for the c64 cartridges:
    note: often it is hard to determine "the" official name, let alone the way it
@@ -369,6 +370,7 @@ void cartridge_sound_chip_init(void);
 #define CARTRIDGE_NAME_MIDI_MAPLIN        "Maplin MIDI"
 #define CARTRIDGE_NAME_MAX_BASIC          "MAX Basic"
 #define CARTRIDGE_NAME_MEGABYTER          "PTV Megabyter"
+#define CARTRIDGE_NAME_KFF2               "Kung Fu Flash 2" /* https://github.com/KimJorgensen/KungFuFlash2 */
 #define CARTRIDGE_NAME_MIKRO_ASSEMBLER    "Mikro Assembler"
 #define CARTRIDGE_NAME_MMC64              "MMC64" /* see manual */
 #define CARTRIDGE_NAME_MMC_REPLAY         "MMC Replay" /* see manual */

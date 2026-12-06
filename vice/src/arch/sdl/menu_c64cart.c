@@ -2062,6 +2062,39 @@ UI_MENU_DEFINE_TOGGLE(CPMCart)
 UI_MENU_DEFINE_TOGGLE(SSRamExpansion)
 
 
+/* Kung Fu Flash 2 */
+
+UI_MENU_DEFINE_TOGGLE(KFF2Log)
+
+static UI_MENU_CALLBACK(kff2_sd_dir_callback)
+{
+    char *name;
+    const char *dir = NULL;
+
+    if (activated) {
+        name = sdl_ui_file_selection_dialog("Select KFF2 SD card folder", FILEREQ_MODE_CHOOSE_DIR);
+        if (name != NULL) {
+            resources_set_string("KFF2SDDir", name);
+            lib_free(name);
+        }
+        return NULL;
+    }
+    resources_get_string("KFF2SDDir", &dir);
+    return (dir && *dir) ? dir : "(not set)";
+}
+
+static ui_menu_entry_t kff2_cart_menu[] = {
+    {   .string   = "SD card folder",
+        .type     = MENU_ENTRY_DIALOG,
+        .callback = kff2_sd_dir_callback
+    },
+    {   .string   = "Firmware log on stderr",
+        .type     = MENU_ENTRY_RESOURCE_TOGGLE,
+        .callback = toggle_KFF2Log_callback
+    },
+    SDL_MENU_LIST_END
+};
+
 ui_menu_entry_t c64cart_menu[] = {
     {   .action   = ACTION_CART_ATTACH,
         .string   = "Attach CRT image",
@@ -2151,6 +2184,11 @@ ui_menu_entry_t c64cart_menu[] = {
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_callback,
         .data     = (ui_callback_data_t)easyflash_cart_menu
+    },
+    {   .string   = CARTRIDGE_NAME_KFF2,
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_callback,
+        .data     = (ui_callback_data_t)kff2_cart_menu
     },
     {   .string   = CARTRIDGE_NAME_MMC64,
         .type     = MENU_ENTRY_SUBMENU,
@@ -2317,6 +2355,11 @@ ui_menu_entry_t c128cart_menu[] = {
         .callback = submenu_callback,
         .data     = (ui_callback_data_t)easyflash_cart_menu
     },
+    {   .string   = CARTRIDGE_NAME_KFF2,
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_callback,
+        .data     = (ui_callback_data_t)kff2_cart_menu
+    },
     {   .string   = CARTRIDGE_NAME_MMC64,
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_callback,
@@ -2464,6 +2507,11 @@ ui_menu_entry_t scpu64cart_menu[] = {
         .type     = MENU_ENTRY_SUBMENU,
         .callback = submenu_callback,
         .data     = (ui_callback_data_t)easyflash_cart_menu
+    },
+    {   .string   = CARTRIDGE_NAME_KFF2,
+        .type     = MENU_ENTRY_SUBMENU,
+        .callback = submenu_callback,
+        .data     = (ui_callback_data_t)kff2_cart_menu
     },
     {   .string   = CARTRIDGE_NAME_MMC64,
         .type     = MENU_ENTRY_SUBMENU,

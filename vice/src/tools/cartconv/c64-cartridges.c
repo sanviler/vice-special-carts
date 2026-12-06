@@ -163,6 +163,7 @@ const cart_t cart_info[] = {
     {0, 1, CARTRIDGE_SIZE_256KB |
            CARTRIDGE_SIZE_512KB |
            CARTRIDGE_SIZE_1024KB,  0x2000, 0x8000,   0, 0, CARTRIDGE_NAME_MAGIC_DESK_PLUS,       "mdp", save_regular_crt},
+    {1, 0, CARTRIDGE_SIZE_16KB,    0x4000, 0x8000,   1, 0, CARTRIDGE_NAME_KFF2,                   "kff2", save_regular_crt},
     {0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL}
 };
 

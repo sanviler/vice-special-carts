@@ -121,6 +121,7 @@
 #include "settings_misc.h"
 #include "settings_minimon.h"
 #include "settings_megabyter.h"
+#include "settings_kff2.h"
 #include "settings_megacart.h"
 #include "settings_mmc64.h"
 #include "settings_mmcr.h"
@@ -337,6 +338,9 @@ static ui_settings_tree_node_t c64_cartridges[] = {
     { CARTRIDGE_NAME_MEGABYTER,
       "megabyter",
       settings_megabyter_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2,
+      "kff2",
+      settings_kff2_widget_create, NULL },
 
     UI_SETTINGS_SEPARATOR,
 
@@ -482,6 +486,9 @@ static ui_settings_tree_node_t scpu64_cartridges[] = {
     { CARTRIDGE_NAME_MEGABYTER,
       "megabyter",
       settings_megabyter_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2,
+      "kff2",
+      settings_kff2_widget_create, NULL },
 
     UI_SETTINGS_SEPARATOR,
 
@@ -617,6 +624,9 @@ static ui_settings_tree_node_t c128_cartridges[] = {
     { CARTRIDGE_NAME_MEGABYTER,
       "megabyter",
       settings_megabyter_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2,
+      "kff2",
+      settings_kff2_widget_create, NULL },
 
     UI_SETTINGS_SEPARATOR,
 
