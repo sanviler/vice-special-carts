@@ -485,6 +485,7 @@ static int set_cartridge_type(int val, void *param)
         case CARTRIDGE_MAGIC_DESK:
         case CARTRIDGE_MAGIC_DESK_PLUS:
         case CARTRIDGE_MAGIC_DESK_16:
+        case CARTRIDGE_KFF2:
         case CARTRIDGE_MAGIC_FORMEL:
         case CARTRIDGE_MAGIC_VOICE:
         case CARTRIDGE_MAX_BASIC:

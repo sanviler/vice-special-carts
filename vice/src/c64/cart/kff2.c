@@ -119,6 +119,8 @@ static int kff2_session = 0;
 /* resources */
 static char *kff2_sd_dir = NULL;
 static int kff2_log_enabled = 0;
+static int kff2_enabled = 0;            /* KFF2CartridgeEnabled */
+static char *kff2_launcher_file = NULL; /* KFF2LauncherFile */
 
 static alarm_t *kff2_alarm = NULL;
 static CLOCK kff2_alarm_time = CLOCK_MAX;
@@ -535,7 +537,68 @@ static int set_kff2_log(int val, void *param)
     return 0;
 }
 
+/* Attach the launcher image named by KFF2LauncherFile (raw 16KiB .bin or
+   .crt), unless it is already the attached KFF2 image.  Errors are only
+   logged: a missing or wrong file must not stop VICE from starting. */
+static void kff2_attach_launcher(void)
+{
+    int type;
+
+    if (kff2_launcher_file == NULL || *kff2_launcher_file == '\0') {
+        log_warning(LOG_DEFAULT, "KFF2: enabled but no launcher image set (resource KFF2LauncherFile).");
+        return;
+    }
+    if (!util_file_exists(kff2_launcher_file)) {
+        log_error(LOG_DEFAULT, "KFF2: launcher image '%s' not found.", kff2_launcher_file);
+        return;
+    }
+    if (kff2_attached && kff2_filename && !strcmp(kff2_filename, kff2_launcher_file)) {
+        return;
+    }
+    type = (crt_getid(kff2_launcher_file) >= 0) ? CARTRIDGE_CRT : CARTRIDGE_KFF2;
+    if (cartridge_attach_image(type, kff2_launcher_file) < 0) {
+        log_error(LOG_DEFAULT, "KFF2: could not attach launcher image '%s'.", kff2_launcher_file);
+    }
+}
+
+static int set_kff2_enabled(int value, void *param)
+{
+    int val = value ? 1 : 0;
+
+    if (val == kff2_enabled) {
+        return 0;
+    }
+    kff2_enabled = val;
+
+    if (val) {
+        kff2_attach_launcher();
+    } else {
+        /* no way back to the menu once disabled */
+        kff2_session = 0;
+        if (kff2_attached) {
+            cartridge_detach_image(CARTRIDGE_KFF2);
+        }
+    }
+    return 0;
+}
+
+static int set_kff2_launcher_file(const char *val, void *param)
+{
+    if (kff2_launcher_file != NULL && val != NULL && !strcmp(kff2_launcher_file, val)) {
+        return 0;
+    }
+    util_string_set(&kff2_launcher_file, val);
+    if (kff2_enabled) {
+        kff2_attach_launcher();
+    }
+    return 0;
+}
+
+/* the launcher file is registered first, so that at startup it is known
+   when KFF2CartridgeEnabled gets set */
 static const resource_string_t resources_string[] = {
+    { "KFF2LauncherFile", "", RES_EVENT_NO, NULL,
+      &kff2_launcher_file, set_kff2_launcher_file, NULL },
     { "KFF2SDDir", "", RES_EVENT_NO, NULL,
       &kff2_sd_dir, set_kff2_sd_dir, NULL },
     RESOURCE_STRING_LIST_END
@@ -544,6 +607,8 @@ static const resource_string_t resources_string[] = {
 static const resource_int_t resources_int[] = {
     { "KFF2Log", 0, RES_EVENT_NO, NULL,
       &kff2_log_enabled, set_kff2_log, NULL },
+    { "KFF2CartridgeEnabled", 0, RES_EVENT_STRICT, (resource_value_t)0,
+      &kff2_enabled, set_kff2_enabled, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -561,12 +626,23 @@ void kff2_resources_shutdown(void)
     kff2_remove_tmp_prg();
     lib_free(kff2_sd_dir);
     kff2_sd_dir = NULL;
+    lib_free(kff2_launcher_file);
+    kff2_launcher_file = NULL;
     lib_free(kff2_filename);
     kff2_filename = NULL;
 }
 
 static const cmdline_option_t cmdline_options[] =
 {
+    { "-kff2", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "KFF2CartridgeEnabled", (resource_value_t)1,
+      NULL, "Enable the " CARTRIDGE_NAME_KFF2 " cartridge (launcher from -kff2launcher)" },
+    { "+kff2", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "KFF2CartridgeEnabled", (resource_value_t)0,
+      NULL, "Disable the " CARTRIDGE_NAME_KFF2 " cartridge" },
+    { "-kff2launcher", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "KFF2LauncherFile", NULL,
+      "<Name>", "Set the " CARTRIDGE_NAME_KFF2 " launcher image (raw 16KiB .bin or .crt)" },
     { "-kff2sddir", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "KFF2SDDir", NULL,
       "<Name>", "Set the folder used as SD card by the " CARTRIDGE_NAME_KFF2 " cartridge" },
