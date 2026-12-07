@@ -246,9 +246,18 @@ static void pit_update(void)
     }
 }
 
+/* The RTC runs on the coin cell: it keeps UTC (the firmware applies its
+   own time zone setting), plus what the firmware set. */
+static int64_t rtc_offset = 0;
+
+static int64_t host_utc_time(void)
+{
+    return (int64_t)time(NULL);
+}
+
 static uint32_t rtc_seconds(void)
 {
-    return (uint32_t)time(NULL);
+    return (uint32_t)(host_utc_time() + rtc_offset);
 }
 
 static uint32_t io_read(void *ctx, uint32_t a, int size)
@@ -324,6 +333,10 @@ static void io_write(void *ctx, uint32_t a, uint32_t value, int size)
 {
     uint32_t sh = (a & 3) * 8, w = a & ~3u, m, *p;
 
+    if (w == 0x4003d000 && size == 4) {
+        /* RTC_TSR: the firmware sets the clock */
+        rtc_offset = (int64_t)value - host_utc_time();
+    }
     if (a >= 0x14000000 && a < 0x14000000 + FLEXRAM_SIZE) {
         int i;
         for (i = 0; i < size; i++) {
@@ -593,6 +606,9 @@ void bbsoc_power_on(uint64_t clk)
     clk0 = clk;
     memset(ram, 0, RAM_SIZE);
     memset(regs, 0, 0x100000);
+    /* the RTC has its own battery: oscillator on, counter running */
+    *reg(0x4003d010) = 0x1500;  /* RTC_CR */
+    *reg(0x4003d014) = 0x10;    /* RTC_SR: time counter enabled, time valid */
     memset(pit_base, 0, sizeof(pit_base));
     armm4_init(&cpu);
     cpu.flash = flash;
