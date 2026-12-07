@@ -114,6 +114,8 @@ static char *bb_filename = NULL;
 static char *bb_sd_image = NULL;
 static char *bb_eeprom_file = NULL;
 static int bb_log_level = 0;
+static int bb_enabled = 0;               /* BackBitCartridgeEnabled */
+static char *bb_firmware_file = NULL;    /* BackBitFirmwareFile */
 
 static alarm_t *bb_alarm = NULL;
 
@@ -449,6 +451,54 @@ void backbit_detach(void)
 /* ---------------------------------------------------------------------*/
 /* Resources and command line */
 
+/* Attach the firmware named by BackBitFirmwareFile, unless it is already
+   attached.  Errors are only logged: a missing file must not stop VICE. */
+static void bb_attach_firmware(void)
+{
+    if (bb_firmware_file == NULL || *bb_firmware_file == '\0') {
+        log_warning(LOG_DEFAULT, "BackBit: enabled but no firmware set (resource BackBitFirmwareFile).");
+        return;
+    }
+    if (!util_file_exists(bb_firmware_file)) {
+        log_error(LOG_DEFAULT, "BackBit: firmware '%s' not found.", bb_firmware_file);
+        return;
+    }
+    if (bb_attached && bb_filename && !strcmp(bb_filename, bb_firmware_file)) {
+        return;
+    }
+    if (cartridge_attach_image(CARTRIDGE_BACKBIT, bb_firmware_file) < 0) {
+        log_error(LOG_DEFAULT, "BackBit: could not attach firmware '%s'.", bb_firmware_file);
+    }
+}
+
+static int set_bb_enabled(int value, void *param)
+{
+    int val = value ? 1 : 0;
+
+    if (val == bb_enabled) {
+        return 0;
+    }
+    bb_enabled = val;
+    if (val) {
+        bb_attach_firmware();
+    } else if (bb_attached) {
+        cartridge_detach_image(CARTRIDGE_BACKBIT);
+    }
+    return 0;
+}
+
+static int set_bb_firmware_file(const char *val, void *param)
+{
+    if (bb_firmware_file != NULL && val != NULL && !strcmp(bb_firmware_file, val)) {
+        return 0;
+    }
+    util_string_set(&bb_firmware_file, val);
+    if (bb_enabled) {
+        bb_attach_firmware();
+    }
+    return 0;
+}
+
 static int set_bb_sd_image(const char *val, void *param)
 {
     util_string_set(&bb_sd_image, val);
@@ -479,6 +529,8 @@ static int set_bb_log(int val, void *param)
 }
 
 static const resource_string_t resources_string[] = {
+    { "BackBitFirmwareFile", "", RES_EVENT_NO, NULL,
+      &bb_firmware_file, set_bb_firmware_file, NULL },
     { "BackBitSDImage", "", RES_EVENT_NO, NULL,
       &bb_sd_image, set_bb_sd_image, NULL },
     { "BackBitEEPROM", "", RES_EVENT_NO, NULL,
@@ -487,6 +539,8 @@ static const resource_string_t resources_string[] = {
 };
 
 static const resource_int_t resources_int[] = {
+    { "BackBitCartridgeEnabled", 0, RES_EVENT_NO, NULL,
+      &bb_enabled, set_bb_enabled, NULL },
     { "BackBitLog", 0, RES_EVENT_NO, NULL,
       &bb_log_level, set_bb_log, NULL },
     RESOURCE_INT_LIST_END
@@ -511,10 +565,21 @@ void backbit_resources_shutdown(void)
     bb_eeprom_file = NULL;
     lib_free(bb_filename);
     bb_filename = NULL;
+    lib_free(bb_firmware_file);
+    bb_firmware_file = NULL;
 }
 
 static const cmdline_option_t cmdline_options[] =
 {
+    { "-backbit", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "BackBitCartridgeEnabled", (resource_value_t)1,
+      NULL, "Enable the " CARTRIDGE_NAME_BACKBIT " cartridge (firmware from -backbitfirmware)" },
+    { "+backbit", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "BackBitCartridgeEnabled", (resource_value_t)0,
+      NULL, "Disable the " CARTRIDGE_NAME_BACKBIT " cartridge" },
+    { "-backbitfirmware", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "BackBitFirmwareFile", NULL,
+      "<Name>", "Set the " CARTRIDGE_NAME_BACKBIT " firmware file (Intel HEX, BackBit-C64-x.y.z.hex)" },
     { "-backbitsd", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "BackBitSDImage", NULL,
       "<Name>", "Set the SD card image used by the " CARTRIDGE_NAME_BACKBIT " cartridge" },

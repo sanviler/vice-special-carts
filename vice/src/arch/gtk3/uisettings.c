@@ -74,6 +74,7 @@
 
 #include "settings_autofire.h"
 #include "settings_autostart.h"
+#include "settings_backbit.h"
 #include "settings_burstmode.h"
 #include "settings_c128fullbanks.h"
 #include "settings_c128functionrom.h"
@@ -322,6 +323,9 @@ static ui_settings_tree_node_t c64_cartridges[] = {
 
     /* Flash+EPROM Cartridges */
 
+    { CARTRIDGE_NAME_BACKBIT,
+      "backbit",
+      settings_backbit_widget_create, NULL },
     { CARTRIDGE_NAME_EASYFLASH,
       "easyflash",
       settings_easyflash_widget_create, NULL },
@@ -467,6 +471,9 @@ static ui_settings_tree_node_t scpu64_cartridges[] = {
 
     /* Flash+EPROM Cartridges */
 
+    { CARTRIDGE_NAME_BACKBIT,
+      "backbit",
+      settings_backbit_widget_create, NULL },
     { CARTRIDGE_NAME_EASYFLASH,
       "easyflash",
       settings_easyflash_widget_create, NULL },
@@ -599,6 +606,9 @@ static ui_settings_tree_node_t c128_cartridges[] = {
 
     /* Flash+EPROM Cartridges */
 
+    { CARTRIDGE_NAME_BACKBIT,
+      "backbit",
+      settings_backbit_widget_create, NULL },
     { CARTRIDGE_NAME_EASYFLASH,
       "easyflash",
       settings_easyflash_widget_create, NULL },

@@ -110,6 +110,7 @@ libwidgets_a_SOURCES = \
 	printeroutputmodewidget.c \
 	settings_autofire.c \
 	settings_autostart.c \
+	settings_backbit.c \
 	settings_burstmode.c \
 	settings_c128fullbanks.c \
 	settings_c128functionrom.c \
@@ -288,6 +289,7 @@ EXTRA_DIST = \
 	printeroutputmodewidget.h \
 	settings_autofire.h \
 	settings_autostart.h \
+	settings_backbit.h \
 	settings_burstmode.h \
 	settings_c128fullbanks.h \
 	settings_c128functionrom.h \
