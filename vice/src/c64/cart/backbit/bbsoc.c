@@ -101,10 +101,24 @@ static inline uint64_t c64_to_arm(uint64_t rel)
     return (rel * r16) >> 16;
 }
 
+#ifdef __SIZEOF_INT128__
+static uint64_t r16_inv = 0;    /* 2^64 / r16, to avoid a slow division */
+#endif
+
 static inline uint64_t arm_to_c64(uint64_t t, int *high)
 {
     uint64_t x = t << 16;
+#ifdef __SIZEOF_INT128__
+    uint64_t k = (uint64_t)(((unsigned __int128)x * r16_inv) >> 64);
+    while (k * r16 > x) {
+        k--;
+    }
+    while ((k + 1) * r16 <= x) {
+        k++;
+    }
+#else
     uint64_t k = x / r16;
+#endif
     if (high) {
         *high = (x - k * r16) >= (r16 >> 1);
     }
@@ -195,6 +209,7 @@ static void skip_wait(void)
     uint64_t t = (next + 0xffff) >> 16;
     if (t > run_target) {
         t = run_target;
+        cpu.skip_capped++;
     }
     if (t > cpu.cycles) {
         cpu.cycles = t;
@@ -233,6 +248,244 @@ static void idle_skip(void)
     idle_flags = flags;
     idle_pc = cpu.r[15];
     idle_k = k;
+}
+
+
+/* ------------------------------------------------------------------------- */
+/* Replay of bus loop iterations
+
+   One iteration of a bus loop, from the moment it sees PHI2 go low until it
+   polls PHI2 again, depends only on its registers, the GPIO registers, RAM
+   and the bus inputs of that C64 cycle.  The first time an iteration runs,
+   its effects are recorded (end registers, time taken, GPIO writes); when
+   the same iteration comes again with the same inputs, the effects are
+   applied without interpreting its instructions (about 2x faster when the
+   C64 runs from the cartridge ROM, as in the BackBit menu).
+
+   An iteration is not recorded if it writes RAM, uses any other peripheral,
+   reads the bus close to a PHI2 edge (then its result could depend on the
+   exact phase, which moves by a few cycles from one C64 cycle to the next),
+   or ends with a register that looks like a CYCCNT time stamp.  Any RAM
+   write throws away all recorded iterations. */
+
+#define RP_SIZE     32768   /* entries, power of 2 */
+#define RP_MAXIO    4
+#define RP_WAYS     4       /* set associative */
+#define RP_KEYLEN   (1 + 15 + 3 + 10 + 3)
+
+typedef struct {
+    uint32_t a, v;
+    int size;
+} rp_io_t;
+
+typedef struct {
+    /* key: RP_KEYLEN words */
+    uint32_t start_pc;
+    uint32_t regs[15];
+    uint32_t flags[3];      /* n z c v q, ge, it */
+    uint32_t gpio[10];      /* PDOR, PDDR of ports A-E */
+    uint32_t bus[3];        /* access (addr | sel << 16 | write << 20 | valid << 21), data, button */
+    /* result */
+    int valid;
+    uint32_t gen;           /* cpu.ram_gen when recorded: valid only while RAM is unchanged */
+    uint32_t end_pc;
+    uint32_t end_regs[15];
+    uint32_t end_flags[3];
+    uint32_t delta;
+    int nio;
+    rp_io_t io[RP_MAXIO];
+    uint32_t pb_pc, pb_val, pb_dcycles;
+} rp_entry_t;
+
+static rp_entry_t *rp_table = NULL;
+static uint32_t rp_gen = 0;          /* current cpu.ram_gen */
+static int rp_enabled = 1;
+
+static uint32_t rp_poll_pc;          /* the PHI2 poll instruction */
+static int rp_recording = 0;
+static int rp_abort = 0;
+static rp_entry_t rp_cur;
+static uint64_t rp_start_cycles;
+static uint32_t rp_start_gen, rp_start_ppb, rp_start_capped;
+static uint32_t rp_start_cyccnt;
+static uint32_t rp_mindist;          /* closest bus input read to a PHI2 edge */
+
+static void io_write(void *ctx, uint32_t a, uint32_t value, int size);
+
+static inline uint32_t rp_flags(void)
+{
+    return (uint32_t)(cpu.n | (cpu.z << 1) | (cpu.c << 2) | (cpu.v << 3) | (cpu.q << 4));
+}
+
+static void rp_stop(void)
+{
+    rp_recording = 0;
+    cpu.watch_pc = 0xffffffff;
+}
+
+static void rp_make_key(rp_entry_t *e)
+{
+    int i;
+    uint64_t k = arm_to_c64(cpu.cycles, NULL);
+
+    e->start_pc = cpu.r[15];
+    memcpy(e->regs, cpu.r, sizeof(e->regs));
+    e->flags[0] = rp_flags();
+    e->flags[1] = cpu.ge;
+    e->flags[2] = cpu.it;
+    for (i = 0; i < 5; i++) {
+        e->gpio[i * 2] = *reg(0x400ff000 + i * 0x40);
+        e->gpio[i * 2 + 1] = *reg(0x400ff014 + i * 0x40);
+    }
+    e->bus[0] = (k == acc_cycle) ? (acc_addr | ((uint32_t)acc_sel << 16) | ((uint32_t)acc_write << 20) | (1u << 21)) : 0;
+    e->bus[1] = bus_data;
+    e->bus[2] = (uint32_t)button;
+}
+
+static inline uint32_t rp_hash(const rp_entry_t *e)
+{
+    uint32_t h = 2166136261u;
+    const uint32_t *p = &e->start_pc;
+    int i;
+    for (i = 0; i < RP_KEYLEN; i++) {
+        h = (h ^ p[i]) * 16777619u;
+    }
+    return ((h ^ (h >> 15)) & (RP_SIZE / RP_WAYS - 1)) * RP_WAYS;
+}
+
+/* watch_cb: at the start of an iteration (replay or record) or at its end */
+static void rp_watch(armm4_t *c)
+{
+    rp_entry_t *e;
+    int i;
+
+    if (!rp_recording) {
+        /* start of an iteration */
+        cpu.watch_pc = 0xffffffff;
+        rp_gen = cpu.ram_gen;
+        rp_make_key(&rp_cur);
+        e = &rp_table[rp_hash(&rp_cur)];
+        for (i = 0; i < RP_WAYS; i++, e++) {
+            if (e->valid && e->gen == rp_gen && e->regs[7] == rp_cur.regs[7] && e->bus[0] == rp_cur.bus[0]
+                && memcmp(&e->start_pc, &rp_cur.start_pc, sizeof(uint32_t) * RP_KEYLEN) == 0) {
+                break;
+            }
+        }
+        if (i < RP_WAYS) {
+            if (cpu.cycles + e->delta >= run_target) {
+                return;     /* would end past this run: interpret it */
+            }
+            for (i = 0; i < e->nio; i++) {
+                io_write(NULL, e->io[i].a, e->io[i].v, e->io[i].size);
+            }
+            memcpy(cpu.r, e->end_regs, sizeof(e->end_regs));
+            cpu.n = e->end_flags[0] & 1;
+            cpu.z = (e->end_flags[0] >> 1) & 1;
+            cpu.c = (e->end_flags[0] >> 2) & 1;
+            cpu.v = (e->end_flags[0] >> 3) & 1;
+            cpu.q = (e->end_flags[0] >> 4) & 1;
+            cpu.ge = e->end_flags[1];
+            cpu.it = e->end_flags[2];
+            cpu.r[15] = e->end_pc;
+            cpu.cycles += e->delta;
+            last_pb_pc = e->pb_pc;
+            last_pb_val = e->pb_val;
+            last_pb_cycles = cpu.cycles - e->pb_dcycles;
+            return;
+        }
+        /* record it */
+        rp_recording = 1;
+        rp_abort = 0;
+        rp_cur.nio = 0;
+        rp_start_cycles = cpu.cycles;
+        rp_start_gen = cpu.ram_gen;
+        rp_start_capped = cpu.skip_capped;
+        rp_start_ppb = cpu.ppb_other;
+        rp_start_cyccnt = armm4_read(&cpu, 0xe0001004, 4);
+        cpu.ppb_other = rp_start_ppb;   /* that read does not count */
+        rp_mindist = 0xffffffffu;
+        cpu.watch_pc = rp_poll_pc;
+        return;
+    }
+
+    /* end of the iteration being recorded: back at the PHI2 poll */
+    rp_stop();
+    if (rp_abort || rp_mindist <= 8 || cpu.ram_gen != rp_start_gen || cpu.ppb_other != rp_start_ppb
+        || cpu.skip_capped != rp_start_capped || cpu.ipsr != 0) {
+        return;
+    }
+    for (i = 0; i < 15; i++) {
+        if (cpu.r[i] - rp_start_cyccnt < (uint32_t)(cpu.cycles - rp_start_cycles) + 0x1000) {
+            return;     /* looks like a time stamp */
+        }
+    }
+    rp_cur.end_pc = cpu.r[15];
+    memcpy(rp_cur.end_regs, cpu.r, sizeof(rp_cur.end_regs));
+    rp_cur.end_flags[0] = rp_flags();
+    rp_cur.end_flags[1] = cpu.ge;
+    rp_cur.end_flags[2] = cpu.it;
+    rp_cur.delta = (uint32_t)(cpu.cycles - rp_start_cycles);
+    rp_cur.pb_pc = last_pb_pc;
+    rp_cur.pb_val = last_pb_val;
+    rp_cur.pb_dcycles = (uint32_t)(cpu.cycles - last_pb_cycles);
+    rp_cur.valid = 1;
+    rp_cur.gen = rp_gen;
+    {
+        /* free way of the set, or the next one in turn */
+        static unsigned int victim = 0;
+        rp_entry_t *set = &rp_table[rp_hash(&rp_cur)];
+        for (i = 0; i < RP_WAYS && set[i].valid && set[i].gen == rp_gen; i++) {
+        }
+        if (i == RP_WAYS) {
+            i = (int)(victim++ % RP_WAYS);
+        }
+        set[i] = rp_cur;
+    }
+}
+
+/* a bus loop poll at instruction address pc has seen PHI2 go low */
+static void rp_edge(uint32_t pc)
+{
+    uint32_t hw;
+
+    if (!rp_enabled || !rp_table || rp_recording) {
+        return;
+    }
+    hw = armm4_read(&cpu, pc, 2);
+    rp_poll_pc = pc;
+    cpu.watch_pc = pc + (((hw & 0xe000) == 0xe000 && (hw & 0x1800)) ? 4 : 2);
+    cpu.watch_cb = rp_watch;
+}
+
+/* peripheral access by the iteration being recorded */
+static inline void rp_check_io(uint32_t a, int is_write, uint32_t v, int size)
+{
+    if (!rp_recording) {
+        return;
+    }
+    if (a - 0x400ff000u >= 0x140u) {
+        rp_abort = 1;
+        return;
+    }
+    if (!is_write && (a & 0x3f) == 0x10 && a < 0x400ff100) {
+        /* bus input (ports A-D; E is only the button): how close to a PHI2 edge? */
+        uint64_t half = r16 >> 1;
+        uint64_t rem = (cpu.cycles << 16) % half;
+        uint32_t d = (uint32_t)((rem < half - rem ? rem : half - rem) >> 16);
+        if (d < rp_mindist) {
+            rp_mindist = d;
+        }
+    }
+    if (is_write) {
+        if (rp_cur.nio >= RP_MAXIO) {
+            rp_abort = 1;
+            return;
+        }
+        rp_cur.io[rp_cur.nio].a = a;
+        rp_cur.io[rp_cur.nio].v = v;
+        rp_cur.io[rp_cur.nio].size = size;
+        rp_cur.nio++;
+    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -305,21 +558,10 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
 {
     uint32_t v, sh = (a & 3) * 8, w = a & ~3u;
 
-    if (a >= 0x14000000 && a < 0x14000000 + FLEXRAM_SIZE) {
-        uint32_t o = a & (FLEXRAM_SIZE - 1);
-        v = flexram[o];
-        if (size > 1) {
-            v |= flexram[(o + 1) & (FLEXRAM_SIZE - 1)] << 8;
-        }
-        if (size > 2) {
-            v |= (flexram[(o + 2) & (FLEXRAM_SIZE - 1)] << 16) | ((uint32_t)flexram[(o + 3) & (FLEXRAM_SIZE - 1)] << 24);
-        }
-        return v;
-    }
-    if (a < 0x40000000 || a >= 0x40100000) {
-        return 0;
-    }
-    if (w >= 0x400ff000 && w < 0x400ff140) {
+    rp_check_io(a, 0, 0, size);
+
+    /* GPIO first: the bus loops read it all the time */
+    if (w - 0x400ff000u < 0x140u) {
         int port = (w - 0x400ff000) >> 6, r = w & 0x3f;
         if (r == 0x10) {
             v = gpio_input(port);
@@ -338,6 +580,7 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
                 }
                 if (!(v & 1) && (last_pb_val & 1) && cpu.r[15] == last_pb_pc && cpu.primask) {
                     idle_skip();
+                    rp_edge(cpu.r[15] - 4);
                 }
                 last_pb_pc = cpu.r[15];
                 last_pb_cycles = cpu.cycles;
@@ -346,7 +589,24 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
         } else {
             v = *reg(w);
         }
-    } else if (w >= 0x400b1000 && w < 0x400b1100) {
+        v >>= sh;
+        return size == 4 ? v : v & ((1u << (size * 8)) - 1);
+    }
+    if (a >= 0x14000000 && a < 0x14000000 + FLEXRAM_SIZE) {
+        uint32_t o = a & (FLEXRAM_SIZE - 1);
+        v = flexram[o];
+        if (size > 1) {
+            v |= flexram[(o + 1) & (FLEXRAM_SIZE - 1)] << 8;
+        }
+        if (size > 2) {
+            v |= (flexram[(o + 2) & (FLEXRAM_SIZE - 1)] << 16) | ((uint32_t)flexram[(o + 3) & (FLEXRAM_SIZE - 1)] << 24);
+        }
+        return v;
+    }
+    if (a < 0x40000000 || a >= 0x40100000) {
+        return 0;
+    }
+    if (w >= 0x400b1000 && w < 0x400b1100) {
         v = k64sdhc_read(&sd, w & 0xff);
         armm4_set_pending(&cpu, ARMM4_EXC_IRQ(81), k64sdhc_irq_line(&sd));
     } else if (w == 0x40020000) {
@@ -376,6 +636,8 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
 static void io_write(void *ctx, uint32_t a, uint32_t value, int size)
 {
     uint32_t sh = (a & 3) * 8, w = a & ~3u, m, *p;
+
+    rp_check_io(a, 1, value, size);
 
     if (w == 0x4003d000 && size == 4) {
         /* RTC_TSR: the firmware sets the clock */
@@ -470,6 +732,9 @@ static void run_until(uint64_t target)
             armm4_run(&cpu, (int)n);
         }
         pit_update();
+    }
+    if (cpu.watch_pc != 0xffffffff) {
+        rp_stop();      /* an iteration is not followed across runs */
     }
     if (cpu.fault && log_level) {
         fprintf(stderr, "bbsoc: cpu fault %u at %08x\n", cpu.fault, cpu.fault_pc);
@@ -583,6 +848,7 @@ static int alloc_mem(void)
         if (!flash || !ram || !regs) {
             return -1;
         }
+        rp_table = calloc(RP_SIZE, sizeof(rp_entry_t));
         k64sdhc_init(&sd);
         sd.mem_read = sd_mem_read;
         sd.mem_write = sd_mem_write;
@@ -640,6 +906,9 @@ void bbsoc_set_lines_callback(bbsoc_lines_cb_t cb)
 void bbsoc_set_c64_clock(uint32_t hz)
 {
     r16 = (uint64_t)CPU_HZ * 65536 / hz;
+#ifdef __SIZEOF_INT128__
+    r16_inv = (uint64_t)(((unsigned __int128)1 << 64) / r16);
+#endif
 }
 
 void bbsoc_power_on(uint64_t clk)
@@ -648,6 +917,9 @@ void bbsoc_power_on(uint64_t clk)
         return;
     }
     clk0 = clk;
+#ifdef __SIZEOF_INT128__
+    r16_inv = (uint64_t)(((unsigned __int128)1 << 64) / r16);
+#endif
     memset(ram, 0, RAM_SIZE);
     memset(regs, 0, 0x100000);
     /* the RTC has its own battery: oscillator on, counter running */
@@ -668,6 +940,11 @@ void bbsoc_power_on(uint64_t clk)
     out_lines = 0;
     last_pb_pc = 0;
     idle_k = (uint64_t)-1;
+    rp_stop();
+    if (rp_table) {
+        memset(rp_table, 0, sizeof(rp_entry_t) * RP_SIZE);
+    }
+    rp_gen = cpu.ram_gen;
     update_lines();
 }
 
@@ -675,6 +952,8 @@ void bbsoc_shutdown(void)
 {
     k64sdhc_close(&sd);
     free(flash);
+    free(rp_table);
+    rp_table = NULL;
     free(ram);
     free(regs);
     free(eeprom_file);
@@ -692,6 +971,12 @@ void bbsoc_button(int pressed)
 int bbsoc_lines(void)
 {
     return out_lines;
+}
+
+void bbsoc_set_replay(int on)
+{
+    rp_enabled = on;
+    rp_stop();
 }
 
 void bbsoc_set_log(int level)

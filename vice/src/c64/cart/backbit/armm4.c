@@ -91,6 +91,7 @@ static void raw_write(armm4_t *cpu, uint32_t addr, uint32_t value, int size)
     uint8_t *p;
 
     if (in_ram(cpu, addr, size)) {
+        cpu->ram_gen++;
         p = cpu->ram + (addr - cpu->ram_base);
         p[0] = (uint8_t)value;
         if (size > 1) {
@@ -139,6 +140,10 @@ uint32_t armm4_read(armm4_t *cpu, uint32_t addr, int size)
                 case 2: return p[0] | (p[1] << 8);
                 default: return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
             }
+        }
+        /* peripherals (not the bit-band alias) */
+        if (addr - 0x40000000u < 0x02000000u) {
+            return cpu->io_read(cpu->ctx, addr, size);
         }
     }
     if (is_bitband(addr)) {
@@ -230,6 +235,10 @@ static uint32_t ppb_read(armm4_t *cpu, uint32_t addr)
     int i;
     uint32_t v;
 
+    if (addr != 0xe0001004) {
+        cpu->ppb_other++;
+    }
+
     if (addr >= 0xe000e100 && addr < 0xe000e110) {
         return nvic_enabled[(addr - 0xe000e100) >> 2];
     }
@@ -312,6 +321,7 @@ static void ppb_write(armm4_t *cpu, uint32_t addr, uint32_t value)
     int i;
 
     irq_dirty = 1;
+    cpu->ppb_other++;
 
     if (addr >= 0xe000e100 && addr < 0xe000e110) {
         nvic_enabled[(addr - 0xe000e100) >> 2] |= value;
@@ -2313,6 +2323,7 @@ void armm4_step(armm4_t *cpu)
                 uint64_t to = cpu->cycles + (uint32_t)d;
                 if (to > cpu->skip_limit) {
                     to = cpu->skip_limit;
+                    cpu->skip_capped++;
                 }
                 if (to > cpu->cycles) {
                     cpu->cycles = to;
@@ -2359,9 +2370,16 @@ void armm4_step(armm4_t *cpu)
 int armm4_run(armm4_t *cpu, int n)
 {
     int i;
-    for (i = 0; i < n && !cpu->fault && cpu->cycles < cpu->skip_limit; i++) {
+    const uint64_t limit = cpu->skip_limit;
+    for (i = 0; i < n && !cpu->fault && cpu->cycles < limit; i++) {
         if ((i & 255) == 0) {
             systick_update(cpu);
+        }
+        if (cpu->r[15] == cpu->watch_pc) {
+            cpu->watch_cb(cpu);
+            if (cpu->cycles >= limit) {
+                break;
+            }
         }
         armm4_step(cpu);
     }
@@ -2372,6 +2390,7 @@ void armm4_init(armm4_t *cpu)
 {
     memset(cpu, 0, sizeof(*cpu));
     cpu->skip_limit = UINT64_MAX;
+    cpu->watch_pc = 0xffffffff;
 }
 
 void armm4_reset(armm4_t *cpu)

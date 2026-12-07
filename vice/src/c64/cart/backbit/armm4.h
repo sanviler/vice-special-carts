@@ -56,6 +56,13 @@ typedef struct armm4_s {
     uint32_t fault_pc;
     int wfi;                    /* waiting for interrupt */
     uint64_t skip_limit;        /* busy waits are never skipped past this cycle */
+
+    /* for the host: replay of bus loop iterations */
+    uint32_t ram_gen;           /* incremented on every RAM write */
+    uint32_t ppb_other;         /* incremented on PPB accesses other than CYCCNT reads */
+    uint32_t skip_capped;       /* incremented when a busy wait skip hits skip_limit */
+    uint32_t watch_pc;          /* watch_cb is called before executing this address */
+    void (*watch_cb)(struct armm4_s *cpu);
 } armm4_t;
 
 void armm4_init(armm4_t *cpu);

@@ -49,6 +49,8 @@ void bbsoc_button(int pressed);
 int bbsoc_lines(void);
 
 void bbsoc_set_log(int level);
+/* replay of recorded bus loop iterations (on by default) */
+void bbsoc_set_replay(int on);
 
 /* debugging */
 uint32_t bbsoc_pc(void);
