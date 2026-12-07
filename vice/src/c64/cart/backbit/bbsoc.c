@@ -26,7 +26,7 @@
  *    PB3       cartridge select strobe (active low, during PHI2 high)
  *    PE24      /GAME (open drain)      PE25   /EXROM (open drain)
  *    PE26      menu button (active low, pull-up)
- *    PB10      open drain output (not identified yet)
+ *    PB10      C64 /RESET (open drain)
  *
  *  Time: the microcontroller runs one instruction per cycle at 120 MHz and
  *  is kept in step with the C64 clock.  It is never run past the C64 cycle
@@ -76,6 +76,7 @@ static int out_lines = 0;
 /* PHI2 busy wait skipping */
 static uint32_t last_pb_pc = 0;
 static uint64_t last_pb_cycles = 0;
+static uint32_t last_pb_val = 0;
 static uint64_t run_target = 0;
 
 /* PIT */
@@ -122,7 +123,7 @@ static void update_lines(void)
     }
     if (l != out_lines) {
         if (log_level) {
-            fprintf(stderr, "bbsoc: lines %02x -> %02x\n", out_lines, l);
+            fprintf(stderr, "bbsoc: lines %02x -> %02x\n", (unsigned int)out_lines, (unsigned int)l);
         }
         out_lines = l;
         if (lines_cb) {
@@ -278,13 +279,16 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
                         (unsigned long long)(cpu.cycles - c64_to_arm(acc_cycle)), (unsigned long long)kk, (unsigned long long)acc_cycle, hh);
             }
             if (port == 1) {
-                /* busy wait on PB0/PB3? */
-                if (cpu.r[15] == last_pb_pc && cpu.cycles - last_pb_cycles < 24) {
+                /* busy wait on PB0/PB3: the same read in a tight loop that
+                   still sees the same value.  A changed value is an edge
+                   the loop was waiting for, it must not be skipped. */
+                if (cpu.r[15] == last_pb_pc && cpu.cycles - last_pb_cycles < 24 && v == last_pb_val) {
                     skip_wait();
                     v = gpio_input(port);
                 }
                 last_pb_pc = cpu.r[15];
                 last_pb_cycles = cpu.cycles;
+                last_pb_val = v;
             }
         } else {
             v = *reg(w);
@@ -352,7 +356,7 @@ static void io_write(void *ctx, uint32_t a, uint32_t value, int size)
             default: *p = (*p & ~m) | value; break;
         }
         if (log_level > 2 && acc_cycle != (uint64_t)-1) {
-            fprintf(stderr, "  wr P%c+%02x=%08x pc=%05x t=%llu\n", 'A' + port, r, value, cpu.r[15], (unsigned long long)(cpu.cycles - c64_to_arm(acc_cycle)));
+            fprintf(stderr, "  wr P%c+%02x=%08x pc=%05x t=%llu\n", 'A' + port, (unsigned int)r, value, cpu.r[15], (unsigned long long)(cpu.cycles - c64_to_arm(acc_cycle)));
         }
         if (port == 1 || port == 4) {
             update_lines();
@@ -667,8 +671,16 @@ void bbsoc_debug_profile(uint64_t clk)
     fprintf(stderr, "steps %llu\n", (unsigned long long)steps);
     for (i = 0; i < 0x20000; i++) {
         if (hist[i] > steps / 50) {
-            fprintf(stderr, "  %05x %u\n", i * 2, hist[i]);
+            fprintf(stderr, "  %05x %u\n", (unsigned int)(i * 2), hist[i]);
         }
     }
 }
-armm4_t *bbsoc_cpu(void) { return &cpu; }
+uint32_t bbsoc_pc(void)
+{
+    return cpu.r[15];
+}
+
+uint64_t bbsoc_cycles(void)
+{
+    return cpu.cycles;
+}

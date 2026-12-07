@@ -289,7 +289,8 @@ void cartridge_sound_chip_init(void);
 #define CARTRIDGE_MAGIC_DESK_16        85 /* magicdesk16.c */
 #define CARTRIDGE_MEGABYTER            86 /* megabyter.c */
 #define CARTRIDGE_MAGIC_DESK_PLUS      87 /* magicdeskplus.c */
-#define CARTRIDGE_LAST                 87 /* cartconv: last cartridge in list */
+#define CARTRIDGE_BACKBIT              88 /* backbit.c (BackBit, provisional ID) */
+#define CARTRIDGE_LAST                 88 /* cartconv: last cartridge in list */
 
 /* list of canonical names for the c64 cartridges:
    note: often it is hard to determine "the" official name, let alone the way it
@@ -311,6 +312,7 @@ void cartridge_sound_chip_init(void);
 #define CARTRIDGE_NAME_ACTION_REPLAY3     "Action Replay MK3" /* http://rr.pokefinder.org/wiki/Action_Replay */
 #define CARTRIDGE_NAME_ACTION_REPLAY4     "Action Replay MK4" /* http://rr.pokefinder.org/wiki/Action_Replay */
 #define CARTRIDGE_NAME_ATOMIC_POWER       "Atomic Power" /* also: "Nordic Power" */ /* http://rr.pokefinder.org/wiki/Nordic_Power */
+#define CARTRIDGE_NAME_BACKBIT            "BackBit" /* https://backbit.io */
 #define CARTRIDGE_NAME_BISPLUS            "BIS-Plus"
 #define CARTRIDGE_NAME_BLACKBOX3          "Blackbox V3"
 #define CARTRIDGE_NAME_BLACKBOX4          "Blackbox V4"

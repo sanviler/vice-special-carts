@@ -99,6 +99,7 @@
 #include "magicformel.h"
 #include "magicvoice.h"
 #include "maxbasic.h"
+#include "backbit.h"
 #include "megabyter.h"
 #include "mikroass.h"
 #include "mmc64.h"
@@ -634,6 +635,8 @@ static uint8_t roml_read_slotmain(uint16_t addr)
             return actionreplay3_roml_read(addr);
         case CARTRIDGE_ATOMIC_POWER:
             return atomicpower_roml_read(addr);
+        case CARTRIDGE_BACKBIT:
+            return backbit_roml_read(addr);
         case CARTRIDGE_EASYFLASH:
             return easyflash_roml_read(addr);
         case CARTRIDGE_EPYX_FASTLOAD:
@@ -828,6 +831,9 @@ void roml_store(uint16_t addr, uint8_t value)
         case CARTRIDGE_ATOMIC_POWER:
             atomicpower_roml_store(addr, value);
             return;
+        case CARTRIDGE_BACKBIT:
+            backbit_roml_store(addr, value);
+            return;
         case CARTRIDGE_EASYFLASH:
             easyflash_roml_store(addr, value);
             return;
@@ -913,6 +919,8 @@ static uint8_t romh_read_slotmain(uint16_t addr)
             return actionreplay3_romh_read(addr);
         case CARTRIDGE_ATOMIC_POWER:
             return atomicpower_romh_read(addr);
+        case CARTRIDGE_BACKBIT:
+            return backbit_romh_read(addr);
         case CARTRIDGE_CAPTURE:
             return capture_romh_read(addr);
         case CARTRIDGE_EASYFLASH:
@@ -1053,6 +1061,8 @@ static uint8_t ultimax_romh_read_hirom_slotmain(uint16_t addr)
             return actionreplay3_romh_read(addr);
         case CARTRIDGE_ATOMIC_POWER:
             return atomicpower_romh_read(addr);
+        case CARTRIDGE_BACKBIT:
+            return backbit_romh_read(addr);
         case CARTRIDGE_CAPTURE:
             return capture_romh_read(addr);
         case CARTRIDGE_EASYFLASH:
@@ -1199,6 +1209,9 @@ void romh_store(uint16_t addr, uint8_t value)
     /* to aid in debugging, use return instead of break incase of a successful store */
     switch (mem_cartridge_type) {
         /* DO NOT ADD A DEFAULT CASE OR IT WILL BREAK RAMLINK */
+        case CARTRIDGE_BACKBIT:
+            backbit_romh_store(addr, value);
+            return;
         case CARTRIDGE_CAPTURE:
             capture_romh_store(addr, value);
             return;

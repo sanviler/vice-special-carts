@@ -20,7 +20,7 @@
 /* output lines (active = 1) */
 #define BBSOC_OUT_GAME   0x01
 #define BBSOC_OUT_EXROM  0x02
-#define BBSOC_OUT_PB10   0x04   /* open drain, meaning not known yet */
+#define BBSOC_OUT_PB10   0x04   /* C64 /RESET (open drain) */
 #define BBSOC_OUT_LED    0x08
 
 typedef void (*bbsoc_lines_cb_t)(int lines);
@@ -49,5 +49,11 @@ void bbsoc_button(int pressed);
 int bbsoc_lines(void);
 
 void bbsoc_set_log(int level);
+
+/* debugging */
+uint32_t bbsoc_pc(void);
+uint64_t bbsoc_cycles(void);
+void bbsoc_debug_dump_ram(const char *fn);
+void bbsoc_debug_profile(uint64_t clk);
 
 #endif

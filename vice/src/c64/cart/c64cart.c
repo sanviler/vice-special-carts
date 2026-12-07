@@ -109,6 +109,7 @@
 #include "magicformel.h"
 #include "magicvoice.h"
 #include "maxbasic.h"
+#include "backbit.h"
 #include "megabyter.h"
 #include "mikroass.h"
 #include "mmc64.h"
@@ -253,6 +254,7 @@ static cartridge_info_t cartlist[] = {
     { CARTRIDGE_NAME_ACTION_REPLAY3,      CARTRIDGE_ACTION_REPLAY3,      CARTRIDGE_GROUP_FREEZER },
     { CARTRIDGE_NAME_ACTION_REPLAY4,      CARTRIDGE_ACTION_REPLAY4,      CARTRIDGE_GROUP_FREEZER },
     { CARTRIDGE_NAME_ATOMIC_POWER,        CARTRIDGE_ATOMIC_POWER,        CARTRIDGE_GROUP_FREEZER },
+    { CARTRIDGE_NAME_BACKBIT,            CARTRIDGE_BACKBIT,             CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_BISPLUS,             CARTRIDGE_BISPLUS,             CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_BLACKBOX3,           CARTRIDGE_BLACKBOX3,           CARTRIDGE_GROUP_UTIL },
     { CARTRIDGE_NAME_BLACKBOX4,           CARTRIDGE_BLACKBOX4,           CARTRIDGE_GROUP_UTIL },
@@ -440,6 +442,7 @@ static int set_cartridge_type(int val, void *param)
         case CARTRIDGE_ACTION_REPLAY3:
         case CARTRIDGE_ACTION_REPLAY4:
         case CARTRIDGE_ATOMIC_POWER:
+        case CARTRIDGE_BACKBIT:
         case CARTRIDGE_BISPLUS:
         case CARTRIDGE_BLACKBOX3:
         case CARTRIDGE_BLACKBOX4:
@@ -1421,7 +1424,14 @@ static void cart_freeze_alarm_triggered(CLOCK offset, void *data)
 */
 void cartridge_trigger_freeze(void)
 {
-    int delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());
+    int delay;
+
+    /* BackBit: the freeze button is the cartridge menu button */
+    if (backbit_menu_button()) {
+        return;
+    }
+
+    delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());
 
     cart_freeze_alarm_time = maincpu_clk + delay;
     alarm_set(cartridge_freeze_alarm, cart_freeze_alarm_time);

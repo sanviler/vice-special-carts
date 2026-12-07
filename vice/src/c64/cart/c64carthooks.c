@@ -118,6 +118,7 @@
 #include "magicformel.h"
 #include "magicvoice.h"
 #include "maxbasic.h"
+#include "backbit.h"
 #include "megabyter.h"
 #include "mikroass.h"
 #include "mmc64.h"
@@ -378,6 +379,9 @@ static const cmdline_option_t cmdline_options[] =
     { "-cartmd16", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
       cart_attach_cmdline, (void *)CARTRIDGE_MAGIC_DESK_16, NULL, NULL,
       "<Name>", "Attach raw up to 2048KiB Magic Desk 16K cartridge image" },
+    { "-cartbackbit", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      cart_attach_cmdline, (void *)CARTRIDGE_BACKBIT, NULL, NULL,
+      "<Name>", "Attach " CARTRIDGE_NAME_BACKBIT " cartridge firmware (Intel HEX)" },
     { "-cartmb", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
       cart_attach_cmdline, (void *)CARTRIDGE_MEGABYTER, NULL, NULL,
       "<Name>", "Attach raw 1024KiB " CARTRIDGE_NAME_MEGABYTER " cartridge image" },
@@ -543,6 +547,7 @@ int cart_cmdline_options_init(void)
         || ieeeflash64_cmdline_options_init() < 0
         || ltkernal_cmdline_options_init() < 0
         || megabyter_cmdline_options_init() < 0
+        || backbit_cmdline_options_init() < 0
         || mmcreplay_cmdline_options_init() < 0
         || magicdeskplus_cmdline_options_init() < 0
         || retroreplay_cmdline_options_init() < 0
@@ -611,6 +616,7 @@ int cart_resources_init(void)
         || ide64_resources_init() < 0
         || ltkernal_resources_init() < 0
         || megabyter_resources_init() < 0
+        || backbit_resources_init() < 0
         || mmcreplay_resources_init() < 0
         || magicdeskplus_resources_init() < 0
         || retroreplay_resources_init() < 0
@@ -664,6 +670,7 @@ void cart_resources_shutdown(void)
     ide64_resources_shutdown();
     ltkernal_resources_shutdown();
     megabyter_resources_shutdown();
+    backbit_resources_shutdown();
     mmcreplay_resources_shutdown();
     magicdeskplus_resources_shutdown();
     retroreplay_resources_shutdown();
@@ -1042,6 +1049,8 @@ int cart_bin_attach(int type, const char *filename, uint8_t *rawcart)
             return maxbasic_bin_attach(filename, rawcart);
         case CARTRIDGE_MEGABYTER:
             return megabyter_bin_attach(filename, rawcart);
+        case CARTRIDGE_BACKBIT:
+            return backbit_bin_attach(filename, rawcart);
         case CARTRIDGE_MIKRO_ASSEMBLER:
             return mikroass_bin_attach(filename, rawcart);
         case CARTRIDGE_MMC_REPLAY:
@@ -1317,6 +1326,9 @@ void cart_attach(int type, uint8_t *rawcart)
             break;
         case CARTRIDGE_MEGABYTER:
             megabyter_config_setup(rawcart);
+            break;
+        case CARTRIDGE_BACKBIT:
+            backbit_config_setup(rawcart);
             break;
         case CARTRIDGE_MIKRO_ASSEMBLER:
             mikroass_config_setup(rawcart);
@@ -1939,6 +1951,9 @@ void cart_detach(int type)
         case CARTRIDGE_MEGABYTER:
             megabyter_detach();
             break;
+        case CARTRIDGE_BACKBIT:
+            backbit_detach();
+            break;
         case CARTRIDGE_MIKRO_ASSEMBLER:
             mikroass_detach();
             break;
@@ -2257,6 +2272,9 @@ void cartridge_init_config(void)
             case CARTRIDGE_MEGABYTER:
                 megabyter_config_init();
                 break;
+            case CARTRIDGE_BACKBIT:
+                backbit_config_init();
+                break;
             case CARTRIDGE_MIKRO_ASSEMBLER:
                 mikroass_config_init();
                 break;
@@ -2484,6 +2502,9 @@ void cartridge_reset(void)
         case CARTRIDGE_GMOD2:
             gmod2_reset();
             break;
+        case CARTRIDGE_BACKBIT:
+            backbit_reset();
+            break;
         case CARTRIDGE_GMOD3:
             gmod3_reset();
             break;
@@ -2606,6 +2627,9 @@ void cartridge_powerup(void)
             break;
         case CARTRIDGE_EASYFLASH:
             easyflash_powerup();
+            break;
+        case CARTRIDGE_BACKBIT:
+            backbit_powerup();
             break;
         case CARTRIDGE_KCS_POWER:
             kcs_powerup();
@@ -3807,6 +3831,11 @@ int cartridge_snapshot_write_modules(struct snapshot_s *s)
                         return -1;
                     }
                     break;
+                case CARTRIDGE_BACKBIT:
+                    if (backbit_snapshot_write_module(s) < 0) {
+                        return -1;
+                    }
+                    break;
                 case CARTRIDGE_MIKRO_ASSEMBLER:
                     if (mikroass_snapshot_write_module(s) < 0) {
                         return -1;
@@ -4439,6 +4468,11 @@ int cartridge_snapshot_read_modules(struct snapshot_s *s)
                     break;
                 case CARTRIDGE_MEGABYTER:
                     if (megabyter_snapshot_read_module(s) < 0) {
+                        goto fail2;
+                    }
+                    break;
+                case CARTRIDGE_BACKBIT:
+                    if (backbit_snapshot_read_module(s) < 0) {
                         goto fail2;
                     }
                     break;

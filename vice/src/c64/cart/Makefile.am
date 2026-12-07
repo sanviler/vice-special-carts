@@ -41,6 +41,14 @@ libc64cart_a_SOURCES = \
 	actionreplay.c \
 	actionreplay.h \
 	atomicpower.c \
+	backbit.c \
+	backbit.h \
+	backbit/armm4.c \
+	backbit/armm4.h \
+	backbit/bbsoc.c \
+	backbit/bbsoc.h \
+	backbit/k64sdhc.c \
+	backbit/k64sdhc.h \
 	atomicpower.h \
 	blackbox3.c \
 	blackbox3.h \
