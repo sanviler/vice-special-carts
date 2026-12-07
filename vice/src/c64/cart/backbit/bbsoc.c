@@ -79,6 +79,13 @@ static uint64_t last_pb_cycles = 0;
 static uint32_t last_pb_val = 0;
 static uint64_t run_target = 0;
 
+/* idle bus cycles fast forward: register file at the start of the last
+   idle cycle seen by a bus loop */
+static uint32_t idle_regs[15];
+static uint32_t idle_flags;
+static uint32_t idle_pc = 0;
+static uint64_t idle_k = (uint64_t)-1;
+
 /* PIT */
 static uint64_t pit_base[4];
 
@@ -194,6 +201,40 @@ static void skip_wait(void)
     }
 }
 
+/* A bus loop (interrupts off) has just seen PHI2 go low: a new C64 cycle.
+   When the C64 does not access the cartridge, every cycle looks the same
+   to the loop.  If the registers are the same as at the start of the
+   previous cycle, the loop is in a steady state: jump to the cycle just
+   before the next access (or the end of the run), same phase. */
+static void idle_skip(void)
+{
+    int high;
+    uint64_t k = arm_to_c64(cpu.cycles, &high);
+    uint32_t flags = (uint32_t)(cpu.n | (cpu.z << 1) | (cpu.c << 2) | (cpu.v << 3)) | ((uint32_t)cpu.it << 8);
+    uint64_t last_k, m, t;
+
+    if (high || k == acc_cycle) {
+        idle_k = (uint64_t)-1;
+        return;
+    }
+    if (idle_k == k - 1 && idle_pc == cpu.r[15] && idle_flags == flags
+        && memcmp(idle_regs, cpu.r, sizeof(idle_regs)) == 0) {
+        last_k = arm_to_c64(run_target, &high);
+        if (last_k > k + 1) {
+            m = last_k - 1 - k;
+            t = cpu.cycles + (c64_to_arm(k + m) - c64_to_arm(k));
+            if (t < run_target) {
+                cpu.cycles = t;
+                k += m;
+            }
+        }
+    }
+    memcpy(idle_regs, cpu.r, sizeof(idle_regs));
+    idle_flags = flags;
+    idle_pc = cpu.r[15];
+    idle_k = k;
+}
+
 /* ------------------------------------------------------------------------- */
 /* peripherals */
 
@@ -294,6 +335,9 @@ static uint32_t io_read(void *ctx, uint32_t a, int size)
                 if (cpu.r[15] == last_pb_pc && cpu.cycles - last_pb_cycles < 24 && v == last_pb_val) {
                     skip_wait();
                     v = gpio_input(port);
+                }
+                if (!(v & 1) && (last_pb_val & 1) && cpu.r[15] == last_pb_pc && cpu.primask) {
+                    idle_skip();
                 }
                 last_pb_pc = cpu.r[15];
                 last_pb_cycles = cpu.cycles;
@@ -623,6 +667,7 @@ void bbsoc_power_on(uint64_t clk)
     acc_cycle = (uint64_t)-1;
     out_lines = 0;
     last_pb_pc = 0;
+    idle_k = (uint64_t)-1;
     update_lines();
 }
 

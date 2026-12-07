@@ -125,6 +125,22 @@ static inline uint32_t bb_target(uint32_t addr, int *bit)
 
 uint32_t armm4_read(armm4_t *cpu, uint32_t addr, int size)
 {
+    /* fast path: aligned access to flash or RAM */
+    if (!(addr & (size - 1))) {
+        const uint8_t *p = NULL;
+        if (addr < cpu->flash_size) {
+            p = cpu->flash + addr;
+        } else if (in_ram(cpu, addr, size)) {
+            p = cpu->ram + (addr - cpu->ram_base);
+        }
+        if (p) {
+            switch (size) {
+                case 1: return p[0];
+                case 2: return p[0] | (p[1] << 8);
+                default: return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+            }
+        }
+    }
     if (is_bitband(addr)) {
         int bit;
         uint32_t t = bb_target(addr, &bit);
@@ -164,6 +180,15 @@ void armm4_write(armm4_t *cpu, uint32_t addr, uint32_t value, int size)
 
 #define RD8(a)      armm4_read(cpu, (a), 1)
 #define RD16(a)     armm4_read(cpu, (a), 2)
+
+/* instruction fetch: code runs from flash (or RAM) */
+static inline uint32_t fetch16(armm4_t *cpu, uint32_t a)
+{
+    if (a < cpu->flash_size - 1 && !(a & 1)) {
+        return cpu->flash[a] | (cpu->flash[a + 1] << 8);
+    }
+    return armm4_read(cpu, a, 2);
+}
 #define RD32(a)     armm4_read(cpu, (a), 4)
 #define WR8(a, v)   armm4_write(cpu, (a), (v), 1)
 #define WR16(a, v)  armm4_write(cpu, (a), (v), 2)
@@ -1102,11 +1127,12 @@ static void exec16(armm4_t *cpu, uint32_t op)
                 case 0x33:
                     /* CPS */
                     irq_dirty = 1;
+                    /* 1011 0110 011 im 0 A I F */
                     if (op & 2) {
-                        cpu->faultmask = (op & 0x10) ? 1 : 0;
+                        cpu->primask = (op & 0x10) ? 1 : 0;
                     }
                     if (op & 1) {
-                        cpu->primask = (op & 0x10) ? 1 : 0;
+                        cpu->faultmask = (op & 0x10) ? 1 : 0;
                     }
                     return;
                 case 0x50: case 0x51:
@@ -2263,7 +2289,7 @@ void armm4_step(armm4_t *cpu)
     check_interrupts(cpu);
 
     pc = cpu->r[15];
-    hw1 = RD16(pc);
+    hw1 = fetch16(cpu, pc);
     cpu->cycles++;
 
     /* busy wait on DWT_CYCCNT: "ldr rt, [rn]; cmp rt, rm; bmi back" with
@@ -2281,8 +2307,10 @@ void armm4_step(armm4_t *cpu)
             uint32_t target = cpu->r[rm];
             uint32_t now = (uint32_t)cpu->cycles + cyccnt_offset;
             int32_t d = (int32_t)(target - now);
-            if (d > 4) {
-                uint64_t to = cpu->cycles + (uint32_t)d - 3;
+            if (d > 0) {
+                /* the ldr below then reads the target value: the loop ends
+                   on its first pass */
+                uint64_t to = cpu->cycles + (uint32_t)d;
                 if (to > cpu->skip_limit) {
                     to = cpu->skip_limit;
                 }
@@ -2294,7 +2322,7 @@ void armm4_step(armm4_t *cpu)
     }
 
     if ((hw1 & 0xe000) == 0xe000 && (hw1 & 0x1800)) {
-        uint32_t hw2 = RD16(pc + 2);
+        uint32_t hw2 = fetch16(cpu, pc + 2);
         next_pc = pc + 4;
         cpu->r[15] = pc + 4;
         if (in_it(cpu)) {
