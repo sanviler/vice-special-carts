@@ -43,6 +43,7 @@ static uint32_t cyccnt_offset;
 static uint32_t dwt_ctrl;
 static uint32_t scb_ccr = 0x200, scb_aircr = 0xfa050000, scb_scr;
 static uint32_t fpccr = 0xc0000000, fpcar;
+static int irq_dirty = 1;   /* interrupt state changed since the last check */
 
 #define BIT_SET(a, n)   ((a)[(n) >> 5] |= (1u << ((n) & 31)))
 #define BIT_CLR(a, n)   ((a)[(n) >> 5] &= ~(1u << ((n) & 31)))
@@ -194,6 +195,7 @@ static void systick_update(armm4_t *cpu)
         systick_csr |= 0x10000;
         if (systick_csr & 2) {
             BIT_SET(cpu->pending, ARMM4_EXC_SYSTICK);
+            irq_dirty = 1;
         }
     }
 }
@@ -230,7 +232,28 @@ static uint32_t ppb_read(armm4_t *cpu, uint32_t addr)
             systick_csr &= ~0x10000;
             return v;
         case 0xe000e014: return systick_rvr;
-        case 0xe000e018: return systick_cvr(cpu);
+        case 0xe000e018:
+            {
+                /* polling the SysTick counter (micros(), delay()): when the
+                   same instruction polls again soon, let time pass up to the
+                   next SysTick wrap */
+                static uint32_t last_pc;
+                static uint64_t last_cyc;
+                uint32_t pc = cpu->r[15];
+                if (pc == last_pc && cpu->cycles - last_cyc < 64 && (systick_csr & 1)) {
+                    uint64_t to = cpu->cycles + systick_cvr(cpu);
+                    if (to > cpu->skip_limit) {
+                        to = cpu->skip_limit;
+                    }
+                    if (to > cpu->cycles) {
+                        cpu->cycles = to;
+                        systick_update(cpu);
+                    }
+                }
+                last_pc = pc;
+                last_cyc = cpu->cycles;
+                return systick_cvr(cpu);
+            }
         case 0xe000ed00: return 0x410fc241;     /* CPUID: Cortex-M4 r0p1 */
         case 0xe000ed04:
             v = cpu->ipsr & 0x1ff;
@@ -262,6 +285,8 @@ static uint32_t ppb_read(armm4_t *cpu, uint32_t addr)
 static void ppb_write(armm4_t *cpu, uint32_t addr, uint32_t value)
 {
     int i;
+
+    irq_dirty = 1;
 
     if (addr >= 0xe000e100 && addr < 0xe000e110) {
         nvic_enabled[(addr - 0xe000e100) >> 2] |= value;
@@ -355,6 +380,7 @@ static void ppb_write(armm4_t *cpu, uint32_t addr, uint32_t value)
 
 void armm4_set_pending(armm4_t *cpu, int exc, int on)
 {
+    irq_dirty = 1;
     if (on) {
         BIT_SET(cpu->pending, exc);
     } else {
@@ -530,6 +556,10 @@ static int exec_priority(armm4_t *cpu)
 {
     int p = 256, i;
     for (i = 1; i < 128; i++) {
+        if (!active[i >> 5]) {
+            i |= 31;
+            continue;
+        }
         if (BIT_TST(active, i)) {
             int ep = (i == ARMM4_EXC_HARDFAULT) ? -1 : (i == ARMM4_EXC_NMI ? -2 : cpu->prio[i]);
             if (ep < p) {
@@ -569,6 +599,7 @@ static void switch_sp(armm4_t *cpu, int to_psp)
 
 static void exception_entry(armm4_t *cpu, int exc, uint32_t ret_addr)
 {
+    irq_dirty = 1;
     uint32_t sp = cpu->r[13], frame, xpsr = get_xpsr(cpu);
     int fp = (cpu->control & CONTROL_FPCA) != 0;
     int framesize = fp ? 0x68 : 0x20;
@@ -623,6 +654,7 @@ static void exception_entry(armm4_t *cpu, int exc, uint32_t ret_addr)
 
 static void exception_return(armm4_t *cpu, uint32_t exc_return)
 {
+    irq_dirty = 1;
     uint32_t frame, xpsr;
     int fp = !(exc_return & 0x10);
     int i;
@@ -743,6 +775,7 @@ static uint32_t read_special(armm4_t *cpu, int sysm)
 
 static void write_special(armm4_t *cpu, int sysm, int mask, uint32_t v)
 {
+    irq_dirty = 1;
     switch (sysm) {
         case 0: case 1: case 2: case 3:
             if (mask & 2) {
@@ -1068,6 +1101,7 @@ static void exec16(armm4_t *cpu, uint32_t op)
                 case 0x16: case 0x17: cpu->r[op & 7] = cpu->r[(op >> 3) & 7] & 0xff; return;
                 case 0x33:
                     /* CPS */
+                    irq_dirty = 1;
                     if (op & 2) {
                         cpu->faultmask = (op & 0x10) ? 1 : 0;
                     }
@@ -2186,9 +2220,21 @@ static void exec_vfp(armm4_t *cpu, uint32_t op)
 static void check_interrupts(armm4_t *cpu)
 {
     int i, best = -1, bestprio = 1000, cur;
-    uint32_t any = cpu->pending[0] | cpu->pending[1] | cpu->pending[2] | cpu->pending[3];
+
+    if (!irq_dirty) {
+        return;
+    }
+    irq_dirty = 0;
+    /* external interrupt n is exception 16 + n: pending bit 16+n vs enabled bit n */
+    uint32_t any = (cpu->pending[0] & (0xfffcu | (nvic_enabled[0] << 16)))
+                   | (cpu->pending[1] & ((nvic_enabled[0] >> 16) | (nvic_enabled[1] << 16)))
+                   | (cpu->pending[2] & ((nvic_enabled[1] >> 16) | (nvic_enabled[2] << 16)))
+                   | (cpu->pending[3] & ((nvic_enabled[2] >> 16) | (nvic_enabled[3] << 16)));
 
     if (!any) {
+        return;
+    }
+    if ((cpu->primask & 1) && !(any & ((1u << ARMM4_EXC_NMI) | (1u << ARMM4_EXC_HARDFAULT)))) {
         return;
     }
     cur = exec_priority(cpu);
@@ -2219,6 +2265,33 @@ void armm4_step(armm4_t *cpu)
     pc = cpu->r[15];
     hw1 = RD16(pc);
     cpu->cycles++;
+
+    /* busy wait on DWT_CYCCNT: "ldr rt, [rn]; cmp rt, rm; bmi back" with
+       rn = &CYCCNT: jump ahead to the target (never past skip_limit) */
+    if ((hw1 & 0xffc0) == 0x6800 && cpu->r[(hw1 >> 3) & 7] == 0xe0001004 && !in_it(cpu)) {
+        uint32_t h2 = RD16(pc + 2), h3 = RD16(pc + 4);
+        int rt = hw1 & 7;
+        int rm = -1;
+        if ((h2 & 0xffc0) == 0x4280 && (h2 & 7) == rt) {
+            rm = (h2 >> 3) & 7;
+        } else if ((h2 & 0xff00) == 0x4500 && ((h2 & 7) | ((h2 >> 4) & 8)) == rt) {
+            rm = (h2 >> 3) & 15;
+        }
+        if (rm >= 0 && rm < 13 && h3 == 0xd4fc) {
+            uint32_t target = cpu->r[rm];
+            uint32_t now = (uint32_t)cpu->cycles + cyccnt_offset;
+            int32_t d = (int32_t)(target - now);
+            if (d > 4) {
+                uint64_t to = cpu->cycles + (uint32_t)d - 3;
+                if (to > cpu->skip_limit) {
+                    to = cpu->skip_limit;
+                }
+                if (to > cpu->cycles) {
+                    cpu->cycles = to;
+                }
+            }
+        }
+    }
 
     if ((hw1 & 0xe000) == 0xe000 && (hw1 & 0x1800)) {
         uint32_t hw2 = RD16(pc + 2);
@@ -2258,7 +2331,7 @@ void armm4_step(armm4_t *cpu)
 int armm4_run(armm4_t *cpu, int n)
 {
     int i;
-    for (i = 0; i < n && !cpu->fault; i++) {
+    for (i = 0; i < n && !cpu->fault && cpu->cycles < cpu->skip_limit; i++) {
         if ((i & 255) == 0) {
             systick_update(cpu);
         }
@@ -2270,10 +2343,12 @@ int armm4_run(armm4_t *cpu, int n)
 void armm4_init(armm4_t *cpu)
 {
     memset(cpu, 0, sizeof(*cpu));
+    cpu->skip_limit = UINT64_MAX;
 }
 
 void armm4_reset(armm4_t *cpu)
 {
+    irq_dirty = 1;
     memset(cpu->r, 0, sizeof(cpu->r));
     memset(cpu->pending, 0, sizeof(cpu->pending));
     memset(active, 0, sizeof(active));

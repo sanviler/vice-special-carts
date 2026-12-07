@@ -55,6 +55,7 @@ typedef struct armm4_s {
     uint32_t fault;             /* non zero after an unrecoverable fault */
     uint32_t fault_pc;
     int wfi;                    /* waiting for interrupt */
+    uint64_t skip_limit;        /* busy waits are never skipped past this cycle */
 } armm4_t;
 
 void armm4_init(armm4_t *cpu);
