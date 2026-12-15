@@ -1,3 +1,8 @@
+This fork implements support for special cartridges as:
+- Kung Fu flash 2 (implemented)
+- BackBit (work in progress)
+- Ultimate 1541 II (Work in progress)
+
 # VICE GitHub Mirror
 This is the official git mirror of the [VICE subversion repo](https://sourceforge.net/p/vice-emu/code/HEAD/tree/).
 
